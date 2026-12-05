@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.12.2
+
+- **AMS 3P** (neue Bambu-Drucker): Die Plätze heißen jetzt A1, A2 … statt C1, C2 …, weil die „3“ im
+  Gerätenamen nicht mehr als AMS-Nummer gilt.
+- Plätze, deren Spule der Drucker noch nicht erkannt hat (Anzeige „?“), erscheinen ohne Namen und
+  ohne schwarzen Farbpunkt.
+
 ## 0.12.1
 
 - Ersatzteile haben ein Feld **Ausführung** (z.B. „gehärtet“, „0,6 mm“). Es steht neben dem Namen

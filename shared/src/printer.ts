@@ -269,7 +269,8 @@ const KLIPPER_STATES: Record<string, PrintState> = {
   error: 'failed',
 };
 
-const UNSET = new Set(['unknown', 'unavailable', 'none', '']);
+// „?“ meldet Bambu für einen Platz, dessen Spule noch nicht erkannt ist (z.B. AMS 3P)
+const UNSET = new Set(['unknown', 'unavailable', 'none', '', '?']);
 
 /** Alle Entities, die zu einem Drucker gehören – auch die seines AMS und der externen Spule */
 export function entitiesOfPrinter(entities: HaEntity[], deviceId: string): HaEntity[] {
@@ -345,7 +346,10 @@ function text(value: string | null | undefined): string | null {
 
 /** Bambu liefert Farben als #RRGGBBAA */
 function color(value: unknown): string | null {
-  return typeof value === 'string' && /^#[0-9a-f]{6}/i.test(value)
+  // Alpha 00 = keine Farbe (nicht erkannter Platz), nicht Schwarz
+  return typeof value === 'string' &&
+    /^#[0-9a-f]{6}/i.test(value) &&
+    !/^#[0-9a-f]{6}00$/i.test(value)
     ? value.slice(0, 7).toLowerCase()
     : null;
 }
@@ -364,7 +368,8 @@ function amsSlots(entities: HaEntity[]): AmsSlot[] {
       const slot = typeof a.slot === 'number' ? a.slot : null;
       // AMS-Nummer aus dem Gerätenamen („…_AMS_2“), sonst nach Reihenfolge
       const amsNo =
-        Number(/ams[_\s]?(\d)/i.exec(e.deviceName ?? '')?.[1]) || amsIds.indexOf(e.deviceId) + 1;
+        Number(/ams[_\s]?(\d)(?![a-z\d])/i.exec(e.deviceName ?? '')?.[1]) ||
+        amsIds.indexOf(e.deviceId) + 1;
       const empty = a.empty === true;
       const remain = typeof a.remain === 'number' && a.remain >= 0 ? a.remain : null;
       return {
