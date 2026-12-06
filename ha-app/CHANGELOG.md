@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.12.3
+
+- **Bambu P3C**: Die Solltemperatur des Druckbetts wird jetzt erkannt (dort heißt die Entität „Zieltemperatur vom Druckbett“).
+
 ## 0.12.2
 
 - **AMS 3P** (neue Bambu-Drucker): Die Plätze heißen jetzt A1, A2 … statt C1, C2 …, weil die „3“ im

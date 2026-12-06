@@ -212,7 +212,10 @@ const ROLES = {
   nozzleTemp: ['sensor', ['temperatur_der_duse', 'nozzle_temperature']],
   nozzleTarget: ['sensor', ['zieltemperatur_der_duse', 'nozzle_target_temperature']],
   bedTemp: ['sensor', ['druckbetttemperatur', 'bed_temperature']],
-  bedTarget: ['sensor', ['zieltemperatur_des_druckbett', 'target_bed_temperature']],
+  bedTarget: [
+    'sensor',
+    ['zieltemperatur_des_druckbett', 'zieltemperatur_vom_druckbett', 'target_bed_temperature'],
+  ],
   taskName: ['sensor', ['name_der_aufgabe', 'task_name']],
   weight: ['sensor', ['gewicht_des_drucks', 'print_weight']],
   online: ['binary_sensor', ['online']],

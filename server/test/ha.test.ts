@@ -106,6 +106,13 @@ describe('Live-Status aus Home-Assistant-Daten', () => {
       state: 'idle',
       nozzleTemp: 29,
     });
+    // Bambu P3C: "Zieltemperatur vom Druckbett" statt "des Druckbett"
+    const p3c = FIXTURE.map((r) => ({
+      ...r,
+      e: r.e.replace('zieltemperatur_des_druckbett', 'zieltemperatur_vom_druckbett'),
+    }));
+    const expected = parsePrinterLive(toEntities(FIXTURE), DEVICE).bedTarget;
+    expect(parsePrinterLive(toEntities(p3c), DEVICE).bedTarget).toBe(expected);
     const offline = english.map((r) =>
       r.e === 'binary_sensor.the_one_online' ? { ...r, s: 'off' } : r,
     );
