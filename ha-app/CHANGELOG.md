@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.12.4
+
+- Behoben: Mit **AMS 1 und AMS 3P** am selben Drucker hießen die Plätze beider AMS teils gleich (A1, A2 …).
+  Jetzt heißt das AMS 1 „A“ und das AMS 3P „B“.
+
 ## 0.12.3
 
 - **Bambu P3C**: Die Solltemperatur des Druckbetts wird jetzt erkannt (dort heißt die Entität „Zieltemperatur vom Druckbett“).

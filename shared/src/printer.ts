@@ -359,20 +359,32 @@ function color(value: unknown): string | null {
 
 /** AMS-Slots und externe Spule – erkannt an ihren Attributen, unabhängig von der Sprache */
 function amsSlots(entities: HaEntity[]): AmsSlot[] {
-  const amsIds = [
-    ...new Set(
-      entities.filter((e) => typeof e.attributes.slot === 'number').map((e) => e.deviceId),
-    ),
-  ].sort((a, b) => String(a).localeCompare(String(b)));
+  const amsDevices = new Map<string | null, string | null>();
+  for (const e of entities) {
+    if (typeof e.attributes.slot === 'number') amsDevices.set(e.deviceId, e.deviceName ?? null);
+  }
+  // AMS-Nummer aus dem Gerätenamen („…_AMS_2“); „AMS_3P“ ist keine Nummer. AMS ohne Nummer
+  // bekommen die freien Nummern nach Geräte-ID, damit AMS 1 und AMS 3P nicht beide „A“ heißen.
+  const amsNos = new Map<string | null, number>();
+  for (const [id, name] of amsDevices) {
+    const no = Number(/ams[_\s]?(\d)(?![a-z\d])/i.exec(name ?? '')?.[1]);
+    if (no) amsNos.set(id, no);
+  }
+  const used = new Set(amsNos.values());
+  let next = 1;
+  for (const id of [...amsDevices.keys()]
+    .filter((id) => !amsNos.has(id))
+    .sort((a, b) => String(a).localeCompare(String(b)))) {
+    while (used.has(next)) next++;
+    amsNos.set(id, next);
+    used.add(next);
+  }
   return entities
     .filter((e) => e.entityId.startsWith('sensor.') && 'tray_uuid' in e.attributes)
     .map((e) => {
       const a = e.attributes;
       const slot = typeof a.slot === 'number' ? a.slot : null;
-      // AMS-Nummer aus dem Gerätenamen („…_AMS_2“), sonst nach Reihenfolge
-      const amsNo =
-        Number(/ams[_\s]?(\d)(?![a-z\d])/i.exec(e.deviceName ?? '')?.[1]) ||
-        amsIds.indexOf(e.deviceId) + 1;
+      const amsNo = amsNos.get(e.deviceId) ?? 1;
       const empty = a.empty === true;
       const remain = typeof a.remain === 'number' && a.remain >= 0 ? a.remain : null;
       return {
