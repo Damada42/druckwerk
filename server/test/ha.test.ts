@@ -122,6 +122,36 @@ describe('Live-Status aus Home-Assistant-Daten', () => {
     });
   });
 
+  it('benennt AMS 1 und AMS 3P am selben Drucker getrennt (A und B)', () => {
+    // AMS 3P (7 Plätze) wie am P3C; Geräte-ID sortiert vor der des AMS 1
+    const ams3p: RawEntity[] = [1, 2, 3, 4, 5, 6, 7].map((slot) => ({
+      e: `sensor.p3c_331l9a01b692601092_ams_3p_slot_${slot}`,
+      s: slot === 1 ? '?' : 'Bambu PLA Basic',
+      a: {
+        active: slot === 3,
+        color: slot === 1 ? '#00000000' : '#E4BD68FF',
+        empty: false,
+        name: slot === 1 ? '?' : 'Bambu PLA Basic',
+        remain: -1,
+        slot,
+        tray_uuid: '00000000000000000000000000000000',
+        type: slot === 1 ? '?' : 'PLA',
+        tray_weight: '1000',
+      },
+      d: '00000000000000000000000000000a3p',
+      v: DEVICE,
+      n: 'P3C_331L9A01B692601092_AMS_3P',
+      m: 'AMS 3P',
+    }));
+    const live = parsePrinterLive(toEntities([...FIXTURE, ...ams3p]), DEVICE);
+    const labels = live.ams.map((s) => s.label);
+    expect(labels).toEqual(['A1', 'A2', 'A3', 'A4', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7']);
+    expect(live.ams.find((s) => s.label === 'B3')?.active).toBe(true);
+    // Ein AMS 3P allein heißt weiter A
+    const only3p = FIXTURE.filter((r) => !r.e.includes('_ams_1_')).concat(ams3p);
+    expect(parsePrinterLive(toEntities(only3p), DEVICE).ams.map((s) => s.label)[0]).toBe('A1');
+  });
+
   it('meldet laufenden Druck mit aktivem Slot und verfügbaren Knöpfen', () => {
     const ha = new FakeHa(FIXTURE);
     ha.print('running', { slot: 2, progress: 42, task: 'Halterung' });
