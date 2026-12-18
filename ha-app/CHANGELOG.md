@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.13.0
+
+- **Bambu H3C**: Das Hotend-Rack wird angezeigt. Jeder Druckkopf zeigt Platz, Zustand (eingesetzt oder im Rack), Düse, Filament, Restmenge, Temperatur und Betriebsstunden. Das AMS 3H wird wie ein normales AMS erkannt (mit allen Plätzen) und lässt sich mit Spulen verknüpfen.
+
 ## 0.12.3
 
 - **Bambu P3C**: Die Solltemperatur des Druckbetts wird jetzt erkannt (dort heißt die Entität „Zieltemperatur vom Druckbett“).
