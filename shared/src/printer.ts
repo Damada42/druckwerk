@@ -123,6 +123,37 @@ export interface AmsSlot {
   active: boolean;
 }
 
+export type ToolStatus = 'mounted' | 'docked' | 'empty';
+
+export const TOOL_STATUS_LABELS: Record<ToolStatus, string> = {
+  mounted: 'Eingesetzt',
+  docked: 'Im Rack',
+  empty: 'Leer',
+};
+
+/** Ein Druckkopf (PrintTool) im Hotend-Rack des H3C */
+export interface HotendTool {
+  /** Platz im Rack, ab 1 */
+  tool: number;
+  status: ToolStatus | null;
+  temp: number | null;
+  target: number | null;
+  /** Betriebsstunden dieses Druckkopfs */
+  hours: number | null;
+  nozzleDiameter: number | null;
+  /** z.B. „hardened_steel“ */
+  nozzleType: string | null;
+  /** Filament am Druckkopf, z.B. „Bambu PLA Basic“ */
+  filamentName: string | null;
+  filamentType: string | null;
+  color: string | null;
+  /** Restmenge der Spule in % */
+  remainingPercent: number | null;
+  remainingWeightG: number | null;
+  /** AMS-Platz, aus dem der Druckkopf sein Filament bekommt (ams_slot) */
+  amsSlot: number | null;
+}
+
 /** Wo eine zugeordnete Spule gerade steckt (für Lager und Filament) */
 export interface SlotPlace {
   printerId: number;
@@ -173,6 +204,8 @@ export interface PrinterLive {
   /** Stand des Plattenbilds mit markierten Teilen, null = keins */
   plateVersion: string | null;
   ams: AmsSlot[];
+  /** Druckköpfe im Hotend-Rack (H3C); sonst leer */
+  tools: HotendTool[];
   /** Klipper mit mehreren Gates (MMU); sonst null */
   mmu: MmuInfo | null;
   /** Betriebsstunden laut Drucker (Bambu „Gesamtnutzung“, Klipper Gesamtdruckzeit); null = keine */
@@ -395,6 +428,48 @@ function amsSlots(entities: HaEntity[]): AmsSlot[] {
     );
 }
 
+/** Druckköpfe des Hotend-Racks (Bambu H3C): Sensoren „…_printtool_N“ mit Attribut „tool“ */
+function hotendTools(entities: HaEntity[]): HotendTool[] {
+  const tools: HotendTool[] = [];
+  for (const e of entities) {
+    const m = /^sensor\..*_printtool_(\d+)$/.exec(e.entityId);
+    if (!m || typeof e.attributes.tool !== 'number') continue;
+    const n = m[1];
+    const find = (re: RegExp) =>
+      entities.find(
+        (x) =>
+          x.entityId.startsWith('sensor.') &&
+          new RegExp(`printtool_${n}${re.source}`).test(x.entityId),
+      );
+    const temp = entities.find(
+      (x) =>
+        x.entityId.startsWith('sensor.') &&
+        (x.entityId.endsWith(`_temperatur_von_printtool_${n}`) ||
+          x.entityId.endsWith(`_printtool_${n}_temperature`)),
+    );
+    const a = e.attributes;
+    const str = (v: unknown) => (typeof v === 'string' ? text(v) : null);
+    const numAttr = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const state = e.state ?? '';
+    tools.push({
+      tool: a.tool as number,
+      status: state === 'mounted' || state === 'docked' || state === 'empty' ? state : null,
+      temp: num(temp?.state),
+      target: num(find(/_(?:zieltemperatur|target_temperature)$/)?.state),
+      hours: parseHours(find(/_(?:druckzeit|print_time)$/)),
+      nozzleDiameter: numAttr(a.nozzle_diameter),
+      nozzleType: str(a.nozzle_type),
+      filamentName: str(a.filament_name),
+      filamentType: str(a.filament_type),
+      color: color(a.color),
+      remainingPercent: numAttr(a.remaining_percent),
+      remainingWeightG: numAttr(a.remaining_weight_g),
+      amsSlot: numAttr(a.ams_slot),
+    });
+  }
+  return tools.sort((x, y) => x.tool - y.tool);
+}
+
 /** Dauer in Minuten aus einem Sensor mit Einheit h, min oder s (ohne Einheit: Minuten) */
 function minutes(entity: HaEntity | undefined): number | null {
   const n = num(entity?.state);
@@ -487,6 +562,7 @@ export function parsePrinterLive(
       (state === 'running' || state === 'pause') && objects.filter((o) => !o.skipped).length > 1,
     plateVersion: get('plate')?.attributes.entity_picture ? (text(value('plate')) ?? 'x') : null,
     ams: amsSlots(mine),
+    tools: hotendTools(mine),
     mmu: null,
     totalHours: parseHours(get('totalHours')),
   };
@@ -669,6 +745,7 @@ function parseKlipperLive(
     canSkip: false,
     plateVersion: null,
     ams,
+    tools: [],
     mmu:
       ams.length > 1
         ? {
