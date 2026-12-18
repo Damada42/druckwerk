@@ -4,6 +4,7 @@ import {
   PRINT_SPEEDS,
   PRINT_SPEED_LABELS,
   TOOL_STATUS_LABELS,
+  type AmsUnit,
   type HotendTool,
   type AmsSlot,
   type MmuInfo,
@@ -262,9 +263,41 @@ function LiveDetails({ printer, live }: { printer: Printer; live: PrinterLive })
           mmuEntity={printer.mmuEntity}
         />
       )}
+      {live.amsUnits.length > 0 && <AmsClimate units={live.amsUnits} />}
       {live.tools.length > 0 && <HotendRack tools={live.tools} />}
       <Bookings printerId={printer.id} />
     </section>
+  );
+}
+
+/** Temperatur und Luftfeuchte je AMS, beim AMS 3H mit Trocknung und Restzeit */
+function AmsClimate({ units }: { units: AmsUnit[] }) {
+  const fmt = (n: number) => String(n).replace('.', ',');
+  return (
+    <ul className="space-y-0.5 text-xs text-slate-500">
+      {units.map((u) => (
+        <li key={u.letter}>
+          <span className="font-medium text-slate-700">AMS {u.letter}</span>
+          {u.zones.map((z, i) => (
+            <span key={i}>
+              {' · '}
+              {u.zones.length > 1 ? `Zone ${i + 1}: ` : ''}
+              {z.tempC !== null && `${fmt(z.tempC)} °C`}
+              {z.tempC !== null && z.humidity !== null && ', '}
+              {z.humidity !== null && `${fmt(z.humidity)} % rF`}
+            </span>
+          ))}
+          {u.drying && (
+            <span className="text-accent-strong">
+              {' · Trocknet'}
+              {u.dryingRemainingMin
+                ? `, noch ${Math.floor(u.dryingRemainingMin / 60)}:${String(u.dryingRemainingMin % 60).padStart(2, '0')} h`
+                : ''}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -283,6 +316,7 @@ function HotendRack({ tools }: { tools: HotendTool[] }) {
             )}
           >
             <span className="font-semibold">T{t.tool}</span>
+            {t.slotLabel && <span className="text-slate-500">{t.slotLabel}</span>}
             {t.color && <ColorDot color={t.color} size={14} />}
             <span className="min-w-0 flex-1 truncate">
               {t.filamentName ?? 'ohne Filament'}

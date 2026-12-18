@@ -657,6 +657,21 @@ describe('Bambu H3C mit AMS 3H und Hotend-Rack', () => {
       'H3C_32X89B06B6A1200865_AMS_3H',
       P,
     ),
+    ...[
+      ['sensor.buro_h3c_ams_3h_temperatur_der_zone_1', '30.7', {}],
+      ['sensor.buro_h3c_ams_3h_luftfeuchtigkeit_der_zone_1', '39', {}],
+      ['binary_sensor.buro_h3c_ams_3h_trocknen', 'on', {}],
+      ['sensor.buro_h3c_ams_3h_verbleibende_trocknungszeit', '1.5', { unit_of_measurement: 'h' }],
+    ].map(([id, st, at]) =>
+      e(
+        id as string,
+        st as string,
+        at as Record<string, unknown>,
+        'ams',
+        'H3C_32X89B06B6A1200865_AMS_3H',
+        P,
+      ),
+    ),
     ...tool(
       4,
       'docked',
@@ -702,6 +717,14 @@ describe('Bambu H3C mit AMS 3H und Hotend-Rack', () => {
         filamentName: 'Bambu PLA Basic',
       }),
     ]);
+  });
+
+  it('liest Trocknung und Luftfeuchte des AMS 3H', () => {
+    const live = parsePrinterLive(entities, P);
+    expect(live.amsUnits).toEqual([
+      { letter: 'A', drying: true, dryingRemainingMin: 90, zones: [{ tempC: 30.7, humidity: 39 }] },
+    ]);
+    expect(live.tools.find((t) => t.tool === 4)?.slotLabel).toBeNull(); // A4 fehlt in den Testdaten
   });
 
   it('zeigt bei Druckern ohne Rack keine Druckköpfe', () => {
