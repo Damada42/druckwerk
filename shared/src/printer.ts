@@ -123,6 +123,56 @@ export interface AmsSlot {
   active: boolean;
 }
 
+export type ToolStatus = 'mounted' | 'docked' | 'empty';
+
+export const TOOL_STATUS_LABELS: Record<ToolStatus, string> = {
+  mounted: 'Eingesetzt',
+  docked: 'Im Rack',
+  empty: 'Leer',
+};
+
+/** Ein Druckkopf (PrintTool) im Hotend-Rack des H3C */
+export interface HotendTool {
+  /** Platz im Rack, ab 1 */
+  tool: number;
+  status: ToolStatus | null;
+  temp: number | null;
+  target: number | null;
+  /** Betriebsstunden dieses Druckkopfs */
+  hours: number | null;
+  nozzleDiameter: number | null;
+  /** z.B. „hardened_steel“ */
+  nozzleType: string | null;
+  /** Filament am Druckkopf, z.B. „Bambu PLA Basic“ */
+  filamentName: string | null;
+  filamentType: string | null;
+  color: string | null;
+  /** Restmenge der Spule in % */
+  remainingPercent: number | null;
+  remainingWeightG: number | null;
+  /** AMS-Platz, aus dem der Druckkopf sein Filament bekommt (ams_slot) */
+  amsSlot: number | null;
+  /** Label dieses Platzes („A4“), wenn es ihn gibt – dort ist die Spule verknüpft */
+  slotLabel: string | null;
+}
+
+/** Eine Trocknungszone/Messstelle eines AMS */
+export interface AmsZone {
+  tempC: number | null;
+  humidity: number | null;
+}
+
+/** Ein AMS als Gerät: Temperatur und Luftfeuchte, beim AMS 3H auch die Trocknung */
+export interface AmsUnit {
+  /** „A“, „B“ … passend zu den Platz-Labels */
+  letter: string;
+  /** Trocknung läuft (nur AMS mit Trockner), sonst null */
+  drying: boolean | null;
+  /** Restzeit der Trocknung in Minuten, null = keine/unbekannt */
+  dryingRemainingMin: number | null;
+  zones: AmsZone[];
+}
+
 /** Wo eine zugeordnete Spule gerade steckt (für Lager und Filament) */
 export interface SlotPlace {
   printerId: number;
@@ -173,6 +223,10 @@ export interface PrinterLive {
   /** Stand des Plattenbilds mit markierten Teilen, null = keins */
   plateVersion: string | null;
   ams: AmsSlot[];
+  /** Druckköpfe im Hotend-Rack (H3C); sonst leer */
+  tools: HotendTool[];
+  /** Temperatur, Luftfeuchte und Trocknung je AMS (nur wenn der Drucker sie meldet) */
+  amsUnits: AmsUnit[];
   /** Klipper mit mehreren Gates (MMU); sonst null */
   mmu: MmuInfo | null;
   /** Betriebsstunden laut Drucker (Bambu „Gesamtnutzung“, Klipper Gesamtdruckzeit); null = keine */
@@ -395,6 +449,102 @@ function amsSlots(entities: HaEntity[]): AmsSlot[] {
     );
 }
 
+/**
+ * Temperatur, Luftfeuchte und Trocknung je AMS: Sensoren am AMS-Gerät (das mit den Platz-Entities),
+ * „…_temperatur_der_zone_N“, „…_luftfeuchtigkeit_der_zone_N“, „…_trocknen“ (AMS 3H),
+ * „…_verbleibende_trocknungszeit“ (h) – deutsch und englisch
+ */
+function amsUnits(entities: HaEntity[], slots: AmsSlot[]): AmsUnit[] {
+  const units: AmsUnit[] = [];
+  const devices = new Set(
+    entities.filter((e) => typeof e.attributes.slot === 'number').map((e) => e.deviceId),
+  );
+  for (const device of devices) {
+    const own = entities.filter((e) => e.deviceId === device);
+    const first = own.find((e) => typeof e.attributes.slot === 'number');
+    const label = slots.find((x) => x.entityId === first?.entityId)?.label;
+    if (!label) continue;
+    const zones = new Map<number, AmsZone>();
+    const zone = (n: number) => {
+      if (!zones.has(n)) zones.set(n, { tempC: null, humidity: null });
+      return zones.get(n)!;
+    };
+    let drying: boolean | null = null;
+    let remaining: number | null = null;
+    for (const e of own) {
+      const id = e.entityId;
+      const t = /(?:_temperatur_der_zone_|_zone_)(\d+)(?:_temperature)?$/.exec(id);
+      const h =
+        /(?:_luftfeuchtigkeit_der_zone_|_zone_)(\d+)_humidity$|_luftfeuchtigkeit_der_zone_(\d+)$/.exec(
+          id,
+        );
+      if (id.startsWith('sensor.') && h) zone(Number(h[1] ?? h[2])).humidity = num(e.state);
+      else if (id.startsWith('sensor.') && t && !/humidity/.test(id))
+        zone(Number(t[1])).tempC = num(e.state);
+      else if (id.startsWith('binary_sensor.') && /_(?:trocknen|drying)$/.test(id))
+        drying = e.state === 'on' ? true : e.state === 'off' ? false : drying;
+      else if (
+        id.startsWith('sensor.') &&
+        /_(?:verbleibende_trocknungszeit|remaining_drying_time)$/.test(id)
+      )
+        remaining = minutes(e);
+    }
+    if (!zones.size && drying === null) continue;
+    units.push({
+      letter: label[0],
+      drying,
+      dryingRemainingMin: drying ? remaining : null,
+      zones: [...zones.entries()].sort((a, b) => a[0] - b[0]).map(([, z]) => z),
+    });
+  }
+  return units.sort((a, b) => a.letter.localeCompare(b.letter));
+}
+
+/** Druckköpfe des Hotend-Racks (Bambu H3C): Sensoren „…_printtool_N“ mit Attribut „tool“ */
+function hotendTools(entities: HaEntity[], slots: AmsSlot[]): HotendTool[] {
+  const tools: HotendTool[] = [];
+  for (const e of entities) {
+    const m = /^sensor\..*_printtool_(\d+)$/.exec(e.entityId);
+    if (!m || typeof e.attributes.tool !== 'number') continue;
+    const n = m[1];
+    const find = (re: RegExp) =>
+      entities.find(
+        (x) =>
+          x.entityId.startsWith('sensor.') &&
+          new RegExp(`printtool_${n}${re.source}`).test(x.entityId),
+      );
+    const temp = entities.find(
+      (x) =>
+        x.entityId.startsWith('sensor.') &&
+        (x.entityId.endsWith(`_temperatur_von_printtool_${n}`) ||
+          x.entityId.endsWith(`_printtool_${n}_temperature`)),
+    );
+    const a = e.attributes;
+    const str = (v: unknown) => (typeof v === 'string' ? text(v) : null);
+    const numAttr = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const state = e.state ?? '';
+    tools.push({
+      tool: a.tool as number,
+      status: state === 'mounted' || state === 'docked' || state === 'empty' ? state : null,
+      temp: num(temp?.state),
+      target: num(find(/_(?:zieltemperatur|target_temperature)$/)?.state),
+      hours: parseHours(find(/_(?:druckzeit|print_time)$/)),
+      nozzleDiameter: numAttr(a.nozzle_diameter),
+      nozzleType: str(a.nozzle_type),
+      filamentName: str(a.filament_name),
+      filamentType: str(a.filament_type),
+      color: color(a.color),
+      remainingPercent: numAttr(a.remaining_percent),
+      remainingWeightG: numAttr(a.remaining_weight_g),
+      amsSlot: numAttr(a.ams_slot),
+      slotLabel:
+        slots.find((x) => x.label.slice(1) === String(a.ams_slot) && x.label !== 'Extern')?.label ??
+        null,
+    });
+  }
+  return tools.sort((x, y) => x.tool - y.tool);
+}
+
 /** Dauer in Minuten aus einem Sensor mit Einheit h, min oder s (ohne Einheit: Minuten) */
 function minutes(entity: HaEntity | undefined): number | null {
   const n = num(entity?.state);
@@ -453,6 +603,7 @@ export function parsePrinterLive(
   };
   const light = value('light');
   const objects = printObjects(get('objects'), get('skipped'));
+  const ams = amsSlots(mine);
 
   return {
     kind: 'bambu',
@@ -486,7 +637,9 @@ export function parsePrinterLive(
     canSkip:
       (state === 'running' || state === 'pause') && objects.filter((o) => !o.skipped).length > 1,
     plateVersion: get('plate')?.attributes.entity_picture ? (text(value('plate')) ?? 'x') : null,
-    ams: amsSlots(mine),
+    ams,
+    tools: hotendTools(mine, ams),
+    amsUnits: amsUnits(mine, ams),
     mmu: null,
     totalHours: parseHours(get('totalHours')),
   };
@@ -669,6 +822,8 @@ function parseKlipperLive(
     canSkip: false,
     plateVersion: null,
     ams,
+    tools: [],
+    amsUnits: [],
     mmu:
       ams.length > 1
         ? {

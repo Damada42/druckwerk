@@ -3,6 +3,9 @@ import {
   KLIPPER_SPEED_PERCENTS,
   PRINT_SPEEDS,
   PRINT_SPEED_LABELS,
+  TOOL_STATUS_LABELS,
+  type AmsUnit,
+  type HotendTool,
   type AmsSlot,
   type MmuInfo,
   type FilamentSpool,
@@ -260,8 +263,75 @@ function LiveDetails({ printer, live }: { printer: Printer; live: PrinterLive })
           mmuEntity={printer.mmuEntity}
         />
       )}
+      {live.amsUnits.length > 0 && <AmsClimate units={live.amsUnits} />}
+      {live.tools.length > 0 && <HotendRack tools={live.tools} />}
       <Bookings printerId={printer.id} />
     </section>
+  );
+}
+
+/** Temperatur und Luftfeuchte je AMS, beim AMS 3H mit Trocknung und Restzeit */
+function AmsClimate({ units }: { units: AmsUnit[] }) {
+  const fmt = (n: number) => String(n).replace('.', ',');
+  return (
+    <ul className="space-y-0.5 text-xs text-slate-500">
+      {units.map((u) => (
+        <li key={u.letter}>
+          <span className="font-medium text-slate-700">AMS {u.letter}</span>
+          {u.zones.map((z, i) => (
+            <span key={i}>
+              {' · '}
+              {u.zones.length > 1 ? `Zone ${i + 1}: ` : ''}
+              {z.tempC !== null && `${fmt(z.tempC)} °C`}
+              {z.tempC !== null && z.humidity !== null && ', '}
+              {z.humidity !== null && `${fmt(z.humidity)} % rF`}
+            </span>
+          ))}
+          {u.drying && (
+            <span className="text-accent-strong">
+              {' · Trocknet'}
+              {u.dryingRemainingMin
+                ? `, noch ${Math.floor(u.dryingRemainingMin / 60)}:${String(u.dryingRemainingMin % 60).padStart(2, '0')} h`
+                : ''}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Druckköpfe im Hotend-Rack (H3C): eingesetzter zuerst hervorgehoben, Temperatur nur wenn geheizt */
+function HotendRack({ tools }: { tools: HotendTool[] }) {
+  return (
+    <div>
+      <h3 className="mb-1 text-sm font-medium">Hotend-Rack</h3>
+      <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+        {tools.map((t) => (
+          <li
+            key={t.tool}
+            className={cx(
+              'flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs',
+              t.status === 'mounted' ? 'border-accent bg-accent-soft' : 'border-slate-200',
+            )}
+          >
+            <span className="font-semibold">T{t.tool}</span>
+            {t.slotLabel && <span className="text-slate-500">{t.slotLabel}</span>}
+            {t.color && <ColorDot color={t.color} size={14} />}
+            <span className="min-w-0 flex-1 truncate">
+              {t.filamentName ?? 'ohne Filament'}
+              {t.remainingPercent !== null && ` · ${t.remainingPercent} %`}
+            </span>
+            <span className="shrink-0 text-slate-500">
+              {t.nozzleDiameter !== null && `${String(t.nozzleDiameter).replace('.', ',')} mm · `}
+              {t.status ? TOOL_STATUS_LABELS[t.status] : '?'}
+              {t.target ? ` · ${t.temp ?? '?'}/${t.target} °C` : ''}
+              {t.hours !== null && ` · ${String(t.hours).replace('.', ',')} h`}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

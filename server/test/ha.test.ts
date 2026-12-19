@@ -562,3 +562,172 @@ describe('Home-Assistant-Anbindung über die API', () => {
     });
   });
 });
+
+describe('Bambu H3C mit AMS 3H und Hotend-Rack', () => {
+  // Gekürzte echte Daten des H3C von Markus
+  const P = 'printer';
+  const e = (
+    entityId: string,
+    state: string,
+    attributes: Record<string, unknown> = {},
+    deviceId = P,
+    deviceName = 'H3C_32X89B06B6A1200865',
+    viaDeviceId: string | null = null,
+  ): HaEntity => ({ entityId, state, attributes, deviceId, viaDeviceId, deviceName, model: 'H3C' });
+  const tool = (
+    n: number,
+    state: string,
+    extra: Record<string, unknown>,
+    temp: string,
+    target: string,
+    h: string,
+  ) => [
+    e(
+      `sensor.buro_h3c_hotendrack_printtool_${n}`,
+      state,
+      { tool: n, ams_slot: n, nozzle_diameter: 0.4, nozzle_type: 'hardened_steel', ...extra },
+      'rack',
+      'H3C_HotendRack',
+      P,
+    ),
+    e(
+      `sensor.buro_h3c_hotendrack_temperatur_von_printtool_${n}`,
+      temp,
+      {},
+      'rack',
+      'H3C_HotendRack',
+      P,
+    ),
+    e(
+      `sensor.buro_h3c_hotendrack_printtool_${n}_zieltemperatur`,
+      target,
+      {},
+      'rack',
+      'H3C_HotendRack',
+      P,
+    ),
+    e(
+      `sensor.buro_h3c_hotendrack_printtool_${n}_druckzeit`,
+      h,
+      { unit_of_measurement: 'h' },
+      'rack',
+      'H3C_HotendRack',
+      P,
+    ),
+  ];
+  const entities = [
+    e('sensor.buro_h3c_printer_druckstatus', 'running'),
+    e('binary_sensor.buro_h3c_printer_online', 'on'),
+    e('sensor.buro_h3c_printer_temperatur_der_duse', '220'),
+    e('sensor.buro_h3c_printer_zieltemperatur_der_duse', '220'),
+    e('sensor.buro_h3c_printer_gesamtnutzung', '2.48', { unit_of_measurement: 'h' }),
+    e(
+      'sensor.buro_h3c_ams_3h_slot_1',
+      'Bambu PLA Basic',
+      {
+        slot: 1,
+        tray_uuid: 'x',
+        name: 'Bambu PLA Basic',
+        type: 'PLA',
+        color: '#E4BD68FF',
+        remain: 88,
+        tray_weight: '1000',
+        empty: false,
+        active: false,
+      },
+      'ams',
+      'H3C_32X89B06B6A1200865_AMS_3H',
+      P,
+    ),
+    e(
+      'sensor.buro_h3c_ams_3h_slot_9',
+      'Bambu PLA Wood',
+      {
+        slot: 9,
+        tray_uuid: 'y',
+        name: 'Bambu PLA Wood',
+        type: 'PLA',
+        color: '#918669FF',
+        remain: 100,
+        tray_weight: '1000',
+        empty: false,
+        active: true,
+      },
+      'ams',
+      'H3C_32X89B06B6A1200865_AMS_3H',
+      P,
+    ),
+    ...[
+      ['sensor.buro_h3c_ams_3h_temperatur_der_zone_1', '30.7', {}],
+      ['sensor.buro_h3c_ams_3h_luftfeuchtigkeit_der_zone_1', '39', {}],
+      ['binary_sensor.buro_h3c_ams_3h_trocknen', 'on', {}],
+      ['sensor.buro_h3c_ams_3h_verbleibende_trocknungszeit', '1.5', { unit_of_measurement: 'h' }],
+    ].map(([id, st, at]) =>
+      e(
+        id as string,
+        st as string,
+        at as Record<string, unknown>,
+        'ams',
+        'H3C_32X89B06B6A1200865_AMS_3H',
+        P,
+      ),
+    ),
+    ...tool(
+      4,
+      'docked',
+      { color: '#FF9016FF', filament_name: 'Bambu PLA Basic', remaining_percent: 99 },
+      '143',
+      '40',
+      '1.2',
+    ),
+    ...tool(
+      7,
+      'mounted',
+      { color: '#FFFFFFFF', filament_name: 'Bambu PLA Basic', remaining_percent: 75 },
+      '220',
+      '220',
+      '1.48',
+    ),
+  ];
+
+  it('liest AMS 3H (neun Plätze als A…) und die Druckköpfe im Rack', () => {
+    const live = parsePrinterLive(entities, P);
+    expect(live.state).toBe('running');
+    expect(live.nozzleTemp).toBe(220); // nicht die Temperatur eines Druckkopfs
+    expect(live.ams.map((s) => s.label)).toEqual(['A1', 'A9']);
+    expect(live.tools).toEqual([
+      expect.objectContaining({
+        tool: 4,
+        status: 'docked',
+        temp: 143,
+        target: 40,
+        hours: 1.2,
+        amsSlot: 4,
+        remainingPercent: 99,
+        color: '#ff9016',
+        nozzleDiameter: 0.4,
+        nozzleType: 'hardened_steel',
+      }),
+      expect.objectContaining({
+        tool: 7,
+        status: 'mounted',
+        temp: 220,
+        target: 220,
+        hours: 1.48,
+        filamentName: 'Bambu PLA Basic',
+      }),
+    ]);
+  });
+
+  it('liest Trocknung und Luftfeuchte des AMS 3H', () => {
+    const live = parsePrinterLive(entities, P);
+    expect(live.amsUnits).toEqual([
+      { letter: 'A', drying: true, dryingRemainingMin: 90, zones: [{ tempC: 30.7, humidity: 39 }] },
+    ]);
+    expect(live.tools.find((t) => t.tool === 4)?.slotLabel).toBeNull(); // A4 fehlt in den Testdaten
+  });
+
+  it('zeigt bei Druckern ohne Rack keine Druckköpfe', () => {
+    expect(parsePrinterLive(toEntities(FIXTURE), DEVICE).tools).toEqual([]);
+  });
+});

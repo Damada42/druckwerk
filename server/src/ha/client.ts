@@ -42,7 +42,7 @@ export const MMU_KEYS = [
  */
 export function printerTemplate(extras: string[] = []) {
   const safe = extras.filter((e) => EXTRA_ENTITY.test(e));
-  return `{%- set keys = ['slot','active','empty','color','name','type','remain','tray_uuid','tray_weight','entity_picture','options','objects','unit_of_measurement'] -%}
+  return `{%- set keys = ['slot','active','empty','color','name','type','remain','tray_uuid','tray_weight','entity_picture','options','objects','unit_of_measurement','tool','ams_slot','filament_name','filament_type','nozzle_diameter','nozzle_type','remaining_percent','remaining_weight_g'] -%}
 {%- set ns = namespace(out=[]) -%}
 {%- for p in ['bambu_lab', 'moonraker'] -%}
 {%- for e in integration_entities(p) -%}
