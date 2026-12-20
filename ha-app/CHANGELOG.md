@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.13.1
+
+- **P3C/H3C mit zusätzlichem AMS am ersten Druckkopf**: Druckkopf 1 zeigt jetzt das angeschlossene AMS mit den Farben seiner Plätze, der gerade aktive Platz ist markiert. Die übrigen Druckköpfe nennen ihren Platz im AMS 3P/3H (z.B. B3) statt fälschlich im kleinen AMS.
+- **Extern** ist der externe Spulenhalter. Meldet der Drucker dort nur eine Kopie des gerade benutzten AMS-Platzes, wird die Zeile nicht mehr angezeigt.
+- Die Druckkopf-Karten brechen um, damit Filamentname und Details lesbar bleiben.
+
 ## 0.13.0
 
 - **Bambu H3C**: Das Hotend-Rack wird angezeigt. Jeder Druckkopf zeigt Platz, Zustand (eingesetzt oder im Rack), Düse, Filament, Restmenge, Temperatur und Betriebsstunden. Das AMS 3H wird wie ein normales AMS erkannt (mit allen Plätzen) und lässt sich mit Spulen verknüpfen.

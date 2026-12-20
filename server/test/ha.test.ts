@@ -731,3 +731,94 @@ describe('Bambu H3C mit AMS 3H und Hotend-Rack', () => {
     expect(parsePrinterLive(toEntities(FIXTURE), DEVICE).tools).toEqual([]);
   });
 });
+
+describe('P3C: AMS am ersten Druckkopf und gespiegelte externe Spule', () => {
+  const P = 'printer';
+  const base = { viaDeviceId: P, model: 'AMS' };
+  const slot = (
+    dev: string,
+    name: string,
+    n: number,
+    extra: Record<string, unknown> = {},
+  ): HaEntity => ({
+    entityId: `sensor.p3c_${dev}_slot_${n}`,
+    state: 'x',
+    attributes: {
+      slot: n,
+      tray_uuid: 'u',
+      name: 'Bambu PLA Basic',
+      type: 'PLA',
+      color: '#E4BD68FF',
+      remain: 77,
+      tray_weight: '1000',
+      empty: false,
+      active: false,
+      ...extra,
+    },
+    deviceId: dev,
+    deviceName: name,
+    ...base,
+  });
+  const tool = (n: number, attributes: Record<string, unknown>): HaEntity => ({
+    entityId: `sensor.p3c_hotendrack_printtool_${n}`,
+    state: 'docked',
+    attributes: { tool: n, nozzle_diameter: 0.4, ...attributes },
+    deviceId: 'rack',
+    deviceName: 'P3C_HotendRack',
+    ...base,
+  });
+  const entities: HaEntity[] = [
+    {
+      entityId: 'sensor.p3c_printer_druckstatus',
+      state: 'running',
+      attributes: {},
+      deviceId: P,
+      viaDeviceId: null,
+      deviceName: 'P3C',
+      model: 'P3C',
+    },
+    ...[1, 2, 3, 4].map((n) => slot('ams1', 'P3C_AMS_1', n)),
+    ...[1, 2, 3, 4, 5, 6, 7].map((n) =>
+      slot('ams3p', 'P3C_AMS_3P', n, n === 2 ? { active: true } : {}),
+    ),
+    {
+      entityId: 'sensor.p3c_externalspool_externe_spule',
+      state: 'x',
+      attributes: {
+        tray_uuid: 'u',
+        name: 'Bambu PLA Basic',
+        type: 'PLA',
+        color: '#E4BD68FF',
+        remain: 77,
+        tray_weight: '1000',
+        empty: false,
+        active: false,
+      },
+      deviceId: 'ext',
+      deviceName: 'P3C_ExternalSpool',
+      ...base,
+    },
+    tool(1, { ams_id: 0, ams_slot: 3 }),
+    tool(3, { ams_id: 32, ams_slot: 3 }),
+  ];
+
+  it('zeigt am ersten Druckkopf das AMS, an den anderen den Platz im AMS 3P', () => {
+    const live = parsePrinterLive(entities, P);
+    const t1 = live.tools.find((t) => t.tool === 1)!;
+    expect(t1).toMatchObject({ attachedAms: 'A', slotLabel: 'A3' });
+    expect(live.tools.find((t) => t.tool === 3)).toMatchObject({
+      attachedAms: null,
+      slotLabel: 'B3',
+    });
+  });
+
+  it('blendet eine externe Spule aus, die nur den aktiven Platz spiegelt', () => {
+    expect(parsePrinterLive(entities, P).ams.map((s) => s.label)).not.toContain('Extern');
+    const own = entities.map((e) =>
+      e.entityId.includes('externalspool')
+        ? { ...e, attributes: { ...e.attributes, remain: 50 } }
+        : e,
+    );
+    expect(parsePrinterLive(own, P).ams.map((s) => s.label)).toContain('Extern');
+  });
+});

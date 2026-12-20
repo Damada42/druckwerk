@@ -154,6 +154,8 @@ export interface HotendTool {
   amsSlot: number | null;
   /** Label dieses Platzes („A4“), wenn es ihn gibt – dort ist die Spule verknüpft */
   slotLabel: string | null;
+  /** Buchstabe eines zusätzlichen AMS, das an diesem Druckkopf hängt („A“); nur Druckkopf 1 */
+  attachedAms: string | null;
 }
 
 /** Eine Trocknungszone/Messstelle eines AMS */
@@ -443,7 +445,21 @@ function amsSlots(entities: HaEntity[]): AmsSlot[] {
         active: a.active === true,
       };
     })
-    .filter((s) => s.label !== 'Extern' || !s.empty || s.active)
+    .filter((s, _, all) => {
+      if (s.label !== 'Extern') return true;
+      if (s.empty && !s.active) return false;
+      // Meldet der Drucker die Spule im Halter genauso wie einen aktiven AMS-Platz, ist es nur eine
+      // Spiegelung des gerade benutzten Platzes und keine zweite Spule
+      return !all.some(
+        (o) =>
+          o.label !== 'Extern' &&
+          o.active &&
+          o.name === s.name &&
+          o.type === s.type &&
+          o.color === s.color &&
+          o.remain === s.remain,
+      );
+    })
     .sort((a, b) =>
       a.label === 'Extern' ? 1 : b.label === 'Extern' ? -1 : a.label.localeCompare(b.label),
     );
@@ -503,6 +519,12 @@ function amsUnits(entities: HaEntity[], slots: AmsSlot[]): AmsUnit[] {
 /** Druckköpfe des Hotend-Racks (Bambu H3C): Sensoren „…_printtool_N“ mit Attribut „tool“ */
 function hotendTools(entities: HaEntity[], slots: AmsSlot[]): HotendTool[] {
   const tools: HotendTool[] = [];
+  const count = new Map<string, number>();
+  for (const x of slots)
+    if (x.label !== 'Extern') count.set(x.label[0], (count.get(x.label[0]) ?? 0) + 1);
+  const units = [...count.entries()].sort((p, q) => q[1] - p[1] || p[0].localeCompare(q[0]));
+  const hub = units[0] ? { letter: units[0][0] } : null;
+  const extra = units.length > 1 ? { letter: units[1][0] } : null;
   for (const e of entities) {
     const m = /^sensor\..*_printtool_(\d+)$/.exec(e.entityId);
     if (!m || typeof e.attributes.tool !== 'number') continue;
@@ -523,7 +545,15 @@ function hotendTools(entities: HaEntity[], slots: AmsSlot[]): HotendTool[] {
     const str = (v: unknown) => (typeof v === 'string' ? text(v) : null);
     const numAttr = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     const state = e.state ?? '';
+    const amsId = numAttr(a.ams_id);
+    // Hängt ein zweites AMS am Drucker, ist das mit den meisten Plätzen der Hub (AMS 3P/3H) für
+    // alle Druckköpfe, das kleinere ein normales AMS am ersten Druckkopf (ams_id < 32)
+    const hubLetter = hub?.letter ?? null;
+    const extraLetter = extra?.letter ?? null;
+    const viaExtra = extraLetter !== null && amsId !== null && amsId < 32;
+    const letter = viaExtra ? extraLetter : hubLetter;
     tools.push({
+      attachedAms: extraLetter !== null && Number(n) === 1 ? extraLetter : null,
       tool: a.tool as number,
       status: state === 'mounted' || state === 'docked' || state === 'empty' ? state : null,
       temp: num(temp?.state),
@@ -538,8 +568,11 @@ function hotendTools(entities: HaEntity[], slots: AmsSlot[]): HotendTool[] {
       remainingWeightG: numAttr(a.remaining_weight_g),
       amsSlot: numAttr(a.ams_slot),
       slotLabel:
-        slots.find((x) => x.label.slice(1) === String(a.ams_slot) && x.label !== 'Extern')?.label ??
-        null,
+        letter &&
+        a.ams_slot !== undefined &&
+        slots.some((x) => x.label === `${letter}${a.ams_slot}`)
+          ? `${letter}${a.ams_slot}`
+          : null,
     });
   }
   return tools.sort((x, y) => x.tool - y.tool);

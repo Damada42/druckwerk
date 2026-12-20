@@ -264,7 +264,7 @@ function LiveDetails({ printer, live }: { printer: Printer; live: PrinterLive })
         />
       )}
       {live.amsUnits.length > 0 && <AmsClimate units={live.amsUnits} />}
-      {live.tools.length > 0 && <HotendRack tools={live.tools} />}
+      {live.tools.length > 0 && <HotendRack tools={live.tools} slots={live.ams} />}
       <Bookings printerId={printer.id} />
     </section>
   );
@@ -302,7 +302,7 @@ function AmsClimate({ units }: { units: AmsUnit[] }) {
 }
 
 /** Druckköpfe im Hotend-Rack (H3C): eingesetzter zuerst hervorgehoben, Temperatur nur wenn geheizt */
-function HotendRack({ tools }: { tools: HotendTool[] }) {
+function HotendRack({ tools, slots }: { tools: HotendTool[]; slots: AmsSlot[] }) {
   return (
     <div>
       <h3 className="mb-1 text-sm font-medium">Hotend-Rack</h3>
@@ -311,23 +311,45 @@ function HotendRack({ tools }: { tools: HotendTool[] }) {
           <li
             key={t.tool}
             className={cx(
-              'flex items-center gap-2 rounded-lg border px-2 py-1.5 text-xs',
+              'rounded-lg border px-2 py-1.5 text-xs',
               t.status === 'mounted' ? 'border-accent bg-accent-soft' : 'border-slate-200',
             )}
           >
-            <span className="font-semibold">T{t.tool}</span>
-            {t.slotLabel && <span className="text-slate-500">{t.slotLabel}</span>}
-            {t.color && <ColorDot color={t.color} size={14} />}
-            <span className="min-w-0 flex-1 truncate">
-              {t.filamentName ?? 'ohne Filament'}
-              {t.remainingPercent !== null && ` · ${t.remainingPercent} %`}
-            </span>
-            <span className="shrink-0 text-slate-500">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold">T{t.tool}</span>
+              {t.slotLabel && <span className="text-slate-500">{t.slotLabel}</span>}
+              {t.color && <ColorDot color={t.color} size={14} />}
+              <span className="min-w-0 flex-1 truncate">
+                {t.filamentName ?? 'ohne Filament'}
+                {t.remainingPercent !== null && ` · ${t.remainingPercent} %`}
+              </span>
+            </div>
+            <div className="mt-0.5 text-slate-500">
               {t.nozzleDiameter !== null && `${String(t.nozzleDiameter).replace('.', ',')} mm · `}
               {t.status ? TOOL_STATUS_LABELS[t.status] : '?'}
               {t.target ? ` · ${t.temp ?? '?'}/${t.target} °C` : ''}
               {t.hours !== null && ` · ${String(t.hours).replace('.', ',')} h`}
-            </span>
+            </div>
+            {t.attachedAms && (
+              <div className="mt-1 flex items-center gap-1.5 text-slate-500">
+                <span>AMS {t.attachedAms}:</span>
+                {slots
+                  .filter((x) => x.label.startsWith(t.attachedAms!) && x.label !== 'Extern')
+                  .map((x) => (
+                    <span
+                      key={x.label}
+                      className={cx('rounded p-0.5', x.active && 'ring-2 ring-accent')}
+                      title={`${x.label}${x.name ? ' · ' + x.name : ''}${x.active ? ' (aktiv)' : ''}`}
+                    >
+                      {x.color ? (
+                        <ColorDot color={x.color} size={14} />
+                      ) : (
+                        <span className="inline-block size-3.5 rounded-full border border-slate-300" />
+                      )}
+                    </span>
+                  ))}
+              </div>
+            )}
           </li>
         ))}
       </ul>
